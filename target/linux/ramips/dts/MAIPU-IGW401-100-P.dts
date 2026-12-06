@@ -82,3 +82,10 @@
 		};
 	};
 };
+
+/* USB3 host and its SS PHY are unused here; the Ubiquiti ER-X design this
+ * board follows disables them as well. Leaving xHCI enabled costs power and
+ * adds switching noise on an already tight 48V -> 3V3 rail. */
+&xhci {
+	status = "disabled";
+};

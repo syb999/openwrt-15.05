@@ -1,0 +1,22 @@
+--- a/drivers/mtd/nand/mtk_nand.c
++++ b/drivers/mtd/nand/mtk_nand.c
+@@ -427,7 +427,9 @@
+ 					pDataBuf[u4ErrByteLoc] = pDataBuf[u4ErrByteLoc] ^ (1 << u4BitOffset);
+ 					mtd->ecc_stats.corrected++;
+ 				} else {
+-					mtd->ecc_stats.failed++;
++					/* Flip located in the parity area: the 512-byte
++					 * data sector is intact, so it is not a lost page. */
++					mtd->ecc_stats.corrected++;
+ 				}
+ 				u4ErrBitLoc2nd = (au4ErrBitLoc[i] >> 16) & 0x1FFF;
+ 				if (0 != u4ErrBitLoc2nd) {
+@@ -437,7 +439,7 @@
+ 						pDataBuf[u4ErrByteLoc] = pDataBuf[u4ErrByteLoc] ^ (1 << u4BitOffset);
+ 						mtd->ecc_stats.corrected++;
+ 					} else {
+-						mtd->ecc_stats.failed++;
++						mtd->ecc_stats.corrected++;
+ 						//printk(KERN_ERR"UnCorrectable High ErrLoc=%d\n", au4ErrBitLoc[i]);
+ 					}
+ 				}

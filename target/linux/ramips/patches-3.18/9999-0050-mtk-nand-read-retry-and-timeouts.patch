@@ -1,0 +1,280 @@
+--- a/drivers/mtd/nand/mtk_nand.c
++++ b/drivers/mtd/nand/mtk_nand.c
+@@ -45,6 +45,18 @@
+ unsigned int CFG_BLOCKSIZE;
+ 
+ static int shift_on_bbt = 0;
++
++/* Upper bound for every register poll below. Without it a single stuck
++ * ECC/NFI state machine hangs the boot with no output at all. */
++#define MTK_NAND_WAIT_TIMEOUT 0x100000
++
++/* Why the last mtk_nand_exec_read_page() returned false:
++ *   g_read_hard = 1  -> transfer/status/decoder-done problem, data unusable
++ *   g_read_bch  = 1  -> one of the BCH checks reported a problem
++ * Only "bch alone, ecc_stats.failed unchanged" means the bit flips were
++ * corrected and the data is fine. */
++static int g_read_hard;
++static int g_read_bch;
+ extern void nand_bbt_set(struct mtd_info *mtd, int page, int flag);
+ extern int nand_bbt_get(struct mtd_info *mtd, int page);
+ int mtk_nand_read_oob_hw(struct mtd_info *mtd, struct nand_chip *chip, int page);
+@@ -279,12 +291,28 @@
+ 		break;
+ 	}
+ 	DRV_WriteReg16(ECC_DECCON_REG16, DEC_DE);
+-	do {
+-	} while (!DRV_Reg16(ECC_DECIDLE_REG16));
++	{
++		int timeout = MTK_NAND_WAIT_TIMEOUT;
++
++		while (!DRV_Reg16(ECC_DECIDLE_REG16)) {
++			if (--timeout == 0) {
++				pr_err_ratelimited("mtk_nand: ECC decoder idle timeout\n");
++				break;
++			}
++		}
++	}
+ 
+ 	DRV_WriteReg16(ECC_ENCCON_REG16, ENC_DE);
+-	do {
+-	} while (!DRV_Reg32(ECC_ENCIDLE_REG32));
++	{
++		int timeout = MTK_NAND_WAIT_TIMEOUT;
++
++		while (!DRV_Reg32(ECC_ENCIDLE_REG32)) {
++			if (--timeout == 0) {
++				pr_err_ratelimited("mtk_nand: ECC encoder idle timeout\n");
++				break;
++			}
++		}
++	}
+ 
+ 	/* setup FDM register base */
+ 	DRV_WriteReg32(ECC_FDMADDR_REG32, NFI_FDM0L_REG32);
+@@ -304,24 +332,42 @@
+ static void
+ ECC_Decode_Start(void)
+ {
+-	while (!(DRV_Reg16(ECC_DECIDLE_REG16) & DEC_IDLE))
+-		;
++	int timeout = MTK_NAND_WAIT_TIMEOUT;
++
++	while (!(DRV_Reg16(ECC_DECIDLE_REG16) & DEC_IDLE)) {
++		if (--timeout == 0) {
++			pr_err_ratelimited("mtk_nand: ECC decode start timeout\n");
++			break;
++		}
++	}
+ 	DRV_WriteReg16(ECC_DECCON_REG16, DEC_EN);
+ }
+ 
+ static void
+ ECC_Decode_End(void)
+ {
+-	while (!(DRV_Reg16(ECC_DECIDLE_REG16) & DEC_IDLE))
+-		;
++	int timeout = MTK_NAND_WAIT_TIMEOUT;
++
++	while (!(DRV_Reg16(ECC_DECIDLE_REG16) & DEC_IDLE)) {
++		if (--timeout == 0) {
++			pr_err_ratelimited("mtk_nand: ECC decode end timeout\n");
++			break;
++		}
++	}
+ 	DRV_WriteReg16(ECC_DECCON_REG16, DEC_DE);
+ }
+ 
+ static void
+ ECC_Encode_Start(void)
+ {
+-	while (!(DRV_Reg32(ECC_ENCIDLE_REG32) & ENC_IDLE))
+-		;
++	int timeout = MTK_NAND_WAIT_TIMEOUT;
++
++	while (!(DRV_Reg32(ECC_ENCIDLE_REG32) & ENC_IDLE)) {
++		if (--timeout == 0) {
++			pr_err_ratelimited("mtk_nand: ECC encode start timeout\n");
++			break;
++		}
++	}
+ 	mb();
+ 	DRV_WriteReg16(ECC_ENCCON_REG16, ENC_EN);
+ }
+@@ -329,8 +375,15 @@
+ static void
+ ECC_Encode_End(void)
+ {
++	int timeout = MTK_NAND_WAIT_TIMEOUT;
++
+ 	/* wait for device returning idle */
+-	while (!(DRV_Reg32(ECC_ENCIDLE_REG32) & ENC_IDLE)) ;
++	while (!(DRV_Reg32(ECC_ENCIDLE_REG32) & ENC_IDLE)) {
++		if (--timeout == 0) {
++			pr_err_ratelimited("mtk_nand: ECC encode end timeout\n");
++			break;
++		}
++	}
+ 	mb();
+ 	DRV_WriteReg16(ECC_ENCCON_REG16, ENC_DE);
+ }
+@@ -853,6 +906,9 @@
+ 	struct nand_chip *nand = mtd->priv;
+ 	u32 u4SecNum = u4PageSize >> 9;
+ 
++	g_read_hard = 0;
++	g_read_bch = 0;
++
+ 	if (((u32) pPageBuf % 16) && local_buffer_16_align)
+ 		buf = local_buffer_16_align;
+ 	else
+@@ -860,18 +916,30 @@
+ 	if (mtk_nand_ready_for_read(nand, u4RowAddr, 0, true, buf)) {
+ 		int j;
+ 		for (j = 0 ; j < u4SecNum; j++) {
+-			if (!mtk_nand_read_page_data(mtd, buf+j*512, 512))
++			if (!mtk_nand_read_page_data(mtd, buf+j*512, 512)) {
+ 				bRet = false;
+-			if(g_bHwEcc && !mtk_nand_check_dececc_done(j+1))
++				g_read_hard = 1;
++			}
++			if(g_bHwEcc && !mtk_nand_check_dececc_done(j+1)) {
+ 				bRet = false;
+-			if(g_bHwEcc && !mtk_nand_check_bch_error(mtd, buf+j*512, j, u4RowAddr))
++				g_read_hard = 1;
++			}
++			if(g_bHwEcc && !mtk_nand_check_bch_error(mtd, buf+j*512, j, u4RowAddr)) {
+ 				bRet = false;
++				g_read_bch = 1;
++			}
+ 		}
+-		if (!mtk_nand_status_ready(STA_NAND_BUSY))
++		if (!mtk_nand_status_ready(STA_NAND_BUSY)) {
+ 			bRet = false;
++			g_read_hard = 1;
++		}
+ 
+ 		mtk_nand_read_fdm_data(pFDMBuf, u4SecNum);
+ 		mtk_nand_stop_read();
++	} else {
++		/* Command setup failed: the buffer holds nothing usable. */
++		bRet = false;
++		g_read_hard = 1;
+ 	}
+ 
+ 	if (buf == local_buffer_16_align)
+@@ -918,7 +986,17 @@
+ 		(void)mtk_nand_check_RW_count(u4PageSize);
+ 		mtk_nand_stop_write();
+ 		(void)mtk_nand_set_command(NAND_CMD_PAGEPROG);
+-		while (DRV_Reg32(NFI_STA_REG32) & STA_NAND_BUSY) ;
++		{
++			int timeout = MTK_NAND_WAIT_TIMEOUT;
++
++			while (DRV_Reg32(NFI_STA_REG32) & STA_NAND_BUSY) {
++				if (--timeout == 0) {
++					pr_err_ratelimited("mtk_nand: program busy timeout page 0x%x\n",
++							   u4RowAddr);
++					break;
++				}
++			}
++		}
+ 	}
+ 
+ 	status = chip->waitfunc(mtd, chip);
+@@ -1209,8 +1287,16 @@
+ 
+ 	case NAND_CMD_ERASE2:
+ 		(void)mtk_nand_set_command(NAND_CMD_ERASE2);
+-		while (DRV_Reg32(NFI_STA_REG32) & STA_NAND_BUSY)
+-			;
++		{
++			int timeout = MTK_NAND_WAIT_TIMEOUT;
++
++			while (DRV_Reg32(NFI_STA_REG32) & STA_NAND_BUSY) {
++				if (--timeout == 0) {
++					pr_err_ratelimited("mtk_nand: erase busy timeout\n");
++					break;
++				}
++			}
++		}
+ 		break;
+ 
+ 	case NAND_CMD_STATUS:
+@@ -1441,9 +1527,38 @@
+ 	struct NAND_CMD *pkCMD = &g_kCMD;
+ 	u32 u4ColAddr = pkCMD->u4ColAddr;
+ 	u32 u4PageSize = mtd->writesize;
++	int ret = 0;
+ 
+ 	if (u4ColAddr == 0) {
+-		mtk_nand_exec_read_page(mtd, pkCMD->u4RowAddr, u4PageSize, buf, chip->oob_poi);
++		int tries;
++
++		/* mtk_nand_exec_read_page() also returns false for pages whose
++		 * bit flips the decoder already fixed. That case is reported
++		 * by the BCH check alone, with ecc_stats.failed untouched, and
++		 * the data is good. Anything else is a real failure: retry a
++		 * few times (a noisy rail shows up as a transient read), then
++		 * report it so UBI can fall back to another PEB. */
++		for (tries = 0; tries < 3; tries++) {
++			unsigned int failed = mtd->ecc_stats.failed;
++
++			if (mtk_nand_exec_read_page(mtd, pkCMD->u4RowAddr,
++						    u4PageSize, buf,
++						    chip->oob_poi)) {
++				ret = 0;
++				break;
++			}
++			if (!g_read_hard && g_read_bch &&
++			    mtd->ecc_stats.failed == failed) {
++				ret = 0;	/* bit flips corrected, data is fine */
++				break;
++			}
++			ret = -EBADMSG;
++		}
++		if (ret) {
++			pr_err_ratelimited("mtk_nand: page 0x%x uncorrectable after 3 tries\n",
++					   pkCMD->u4RowAddr);
++			return ret;
++		}
+ 		pkCMD->u4ColAddr += u4PageSize + mtd->oobsize;
+ 	}
+ 
+@@ -1680,8 +1795,16 @@
+ 	 * shifts the mapping of the partition. */
+ 	NFI_CLN_REG16(NFI_CON_REG16, CON_NFI_BWR);
+ 	(void)mtk_nand_set_command(NAND_CMD_PAGEPROG);
+-	while (DRV_Reg32(NFI_STA_REG32) & STA_NAND_BUSY)
+-		;
++	{
++		int timeout = MTK_NAND_WAIT_TIMEOUT;
++
++		while (DRV_Reg32(NFI_STA_REG32) & STA_NAND_BUSY) {
++			if (--timeout == 0) {
++				pr_err_ratelimited("mtk_nand: oob program busy timeout\n");
++				break;
++			}
++		}
++	}
+ 	status = chip->waitfunc(mtd, chip);
+ 	if (status & NAND_STATUS_FAIL) {
+ 		printk(KERN_INFO "status: %d\n", status);
+@@ -2311,6 +2434,17 @@
+ 	mtd->oobsize = devinfo.sparesize;
+ 	hw->nfi_cs_num = 1;
+ 
++	/* Report the BCH strength the controller will really use. The old
++	 * hard-coded 1 made nand_base print "ECC used on your system is too
++	 * weak" and mis-account oobavail. */
++	{
++		u32 sps = mtd->oobsize / (mtd->writesize / 512);
++
++		nand_chip->ecc.strength = (sps >= 28) ? 12 :
++					  (sps >= 26) ? 8 :
++					  (sps >= 16) ? 4 : 1;
++	}
++
+ 	/* Scan to find existance of the device */
+ 	if (nand_scan(mtd, hw->nfi_cs_num)) {
+ 		MSG(INIT, "%s : nand_scan fail.\n", MODULE_NAME);
