@@ -82,10 +82,18 @@ load_led() {
 
 		switch[0-9]*)
 			local port_mask
+			local speed_mask
+			local blink
 
 			config_get port_mask $1 port_mask
+			config_get speed_mask $1 speed_mask
+			config_get blink $1 blink
 			[ -n "$port_mask" ] && \
 				echo $port_mask > /sys/class/leds/${sysfs}/port_mask
+			[ -n "$speed_mask" ] && \
+				echo $speed_mask > /sys/class/leds/${sysfs}/speed_mask
+			[ -n "$blink" ] && \
+				echo $blink > /sys/class/leds/${sysfs}/blink
 			;;
 		esac
 	}

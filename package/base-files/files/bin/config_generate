@@ -123,7 +123,7 @@ generate_led() {
 
 	json_select led
 	json_select $key
-	json_get_vars name sysfs type trigger device interface default
+	json_get_vars name sysfs type trigger device interface default port_mask speed_mask blink
 	json_select ..
 	json_select ..
 
@@ -134,9 +134,11 @@ set system.$cfg.name='$name'
 set system.$cfg.sysfs='$sysfs'
 set system.$cfg.dev='$device'
 set system.$cfg.trigger='$trigger'
-set system.$cfg.port_mask='$port_mask'
 set system.$cfg.default='$default'
 EOF
+	[ -n "$port_mask" ] && uci -q set system.$cfg.port_mask="$port_mask"
+	[ -n "$speed_mask" ] && uci -q set system.$cfg.speed_mask="$speed_mask"
+	[ -n "$blink" ] && uci -q set system.$cfg.blink="$blink"
 	case $type in
 	netdev)
 		uci -q batch <<EOF
