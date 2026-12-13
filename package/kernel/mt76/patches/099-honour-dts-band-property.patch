@@ -1,0 +1,24 @@
+--- a/mt7615/eeprom.c
++++ b/mt7615/eeprom.c
+@@ -97,6 +97,21 @@
+ mt7615_eeprom_parse_hw_band_cap(struct mt7615_dev *dev)
+ {
+ 	u8 val, *eeprom = dev->mt76.eeprom.data;
++	struct device_node *np = dev->mt76.dev ? dev->mt76.dev->of_node : NULL;
++
++	if (np) {
++		bool dt_2ghz = of_property_read_bool(np, "mediatek,2ghz");
++		bool dt_5ghz = of_property_read_bool(np, "mediatek,5ghz");
++
++		if (dt_2ghz && !dt_5ghz) {
++			dev->mphy.cap.has_2ghz = true;
++			return;
++		}
++		if (dt_5ghz && !dt_2ghz) {
++			dev->mphy.cap.has_5ghz = true;
++			return;
++		}
++	}
+ 
+ 	if (is_mt7663(&dev->mt76)) {
+ 		/* dual band */
