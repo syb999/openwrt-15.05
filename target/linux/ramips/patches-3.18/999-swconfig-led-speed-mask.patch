@@ -1,0 +1,237 @@
+--- a/drivers/net/phy/swconfig_leds.c
++++ b/drivers/net/phy/swconfig_leds.c
+@@ -20,6 +20,12 @@
+ #define SWCONFIG_LED_TIMER_INTERVAL	(HZ / 10)
+ #define SWCONFIG_LED_NUM_PORTS		32
+ 
++/* speed_mask bits, 0 = unlimited speed */
++#define SWCONFIG_LED_SPEED_10		(1 << 0)
++#define SWCONFIG_LED_SPEED_100		(1 << 1)
++#define SWCONFIG_LED_SPEED_1000		(1 << 2)
++#define SWCONFIG_LED_SPEED_2500		(1 << 3)
++
+ struct switch_led_trigger {
+ 	struct led_trigger trig;
+ 	struct switch_dev *swdev;
+@@ -27,6 +33,7 @@
+ 	struct delayed_work sw_led_work;
+ 	u32 port_mask;
+ 	u32 port_link;
++	u32 port_speed[SWCONFIG_LED_NUM_PORTS];
+ 	unsigned long port_traffic[SWCONFIG_LED_NUM_PORTS];
+ };
+ 
+@@ -36,6 +43,8 @@
+ 
+ 	rwlock_t lock;
+ 	u32 port_mask;
++	u32 speed_mask;
++	bool blink;
+ 
+ 	bool prev_link;
+ 	unsigned long prev_traffic;
+@@ -144,6 +153,94 @@
+ static DEVICE_ATTR(port_mask, 0644, swconfig_trig_port_mask_show,
+ 		   swconfig_trig_port_mask_store);
+ 
++static ssize_t
++swconfig_trig_speed_mask_store(struct device *dev, struct device_attribute *attr,
++			       const char *buf, size_t size)
++{
++	struct led_classdev *led_cdev = dev_get_drvdata(dev);
++	struct swconfig_trig_data *trig_data = led_cdev->trigger_data;
++	unsigned long speed_mask;
++	ssize_t ret = -EINVAL;
++	char *after;
++	size_t count;
++
++	speed_mask = simple_strtoul(buf, &after, 16);
++	count =	after - buf;
++
++	if (*after && isspace(*after))
++		count++;
++
++	if (count == size) {
++		write_lock(&trig_data->lock);
++		trig_data->speed_mask = speed_mask;
++		write_unlock(&trig_data->lock);
++		ret = count;
++	}
++
++	return ret;
++}
++
++static ssize_t
++swconfig_trig_speed_mask_show(struct device *dev, struct device_attribute *attr,
++			      char *buf)
++{
++	struct led_classdev *led_cdev = dev_get_drvdata(dev);
++	struct swconfig_trig_data *trig_data = led_cdev->trigger_data;
++
++	read_lock(&trig_data->lock);
++	sprintf(buf, "%#x\n", trig_data->speed_mask);
++	read_unlock(&trig_data->lock);
++
++	return strlen(buf) + 1;
++}
++
++static DEVICE_ATTR(speed_mask, 0644, swconfig_trig_speed_mask_show,
++		   swconfig_trig_speed_mask_store);
++
++static ssize_t
++swconfig_trig_blink_store(struct device *dev, struct device_attribute *attr,
++			  const char *buf, size_t size)
++{
++	struct led_classdev *led_cdev = dev_get_drvdata(dev);
++	struct swconfig_trig_data *trig_data = led_cdev->trigger_data;
++	unsigned long blink;
++	ssize_t ret = -EINVAL;
++	char *after;
++	size_t count;
++
++	blink = simple_strtoul(buf, &after, 10);
++	count =	after - buf;
++
++	if (*after && isspace(*after))
++		count++;
++
++	if (count == size) {
++		write_lock(&trig_data->lock);
++		trig_data->blink = !!blink;
++		write_unlock(&trig_data->lock);
++		ret = count;
++	}
++
++	return ret;
++}
++
++static ssize_t
++swconfig_trig_blink_show(struct device *dev, struct device_attribute *attr,
++			 char *buf)
++{
++	struct led_classdev *led_cdev = dev_get_drvdata(dev);
++	struct swconfig_trig_data *trig_data = led_cdev->trigger_data;
++
++	read_lock(&trig_data->lock);
++	sprintf(buf, "%d\n", trig_data->blink);
++	read_unlock(&trig_data->lock);
++
++	return strlen(buf) + 1;
++}
++
++static DEVICE_ATTR(blink, 0644, swconfig_trig_blink_show,
++		   swconfig_trig_blink_store);
++
+ static void
+ swconfig_trig_activate(struct led_classdev *led_cdev)
+ {
+@@ -163,14 +260,27 @@
+ 	rwlock_init(&trig_data->lock);
+ 	trig_data->led_cdev = led_cdev;
+ 	trig_data->swdev = sw_trig->swdev;
++	trig_data->blink = true;
+ 	led_cdev->trigger_data = trig_data;
+ 
+ 	err = device_create_file(led_cdev->dev, &dev_attr_port_mask);
+ 	if (err)
+ 		goto err_free;
+ 
++	err = device_create_file(led_cdev->dev, &dev_attr_speed_mask);
++	if (err)
++		goto err_remove_port_mask;
++
++	err = device_create_file(led_cdev->dev, &dev_attr_blink);
++	if (err)
++		goto err_remove_speed_mask;
++
+ 	return;
+ 
++err_remove_speed_mask:
++	device_remove_file(led_cdev->dev, &dev_attr_speed_mask);
++err_remove_port_mask:
++	device_remove_file(led_cdev->dev, &dev_attr_port_mask);
+ err_free:
+ 	led_cdev->trigger_data = NULL;
+ 	kfree(trig_data);
+@@ -186,6 +296,8 @@
+ 	trig_data = (void *) led_cdev->trigger_data;
+ 	if (trig_data) {
+ 		device_remove_file(led_cdev->dev, &dev_attr_port_mask);
++		device_remove_file(led_cdev->dev, &dev_attr_speed_mask);
++		device_remove_file(led_cdev->dev, &dev_attr_blink);
+ 		kfree(trig_data);
+ 	}
+ }
+@@ -206,7 +318,44 @@
+ 	port_mask = trig_data->port_mask;
+ 	read_unlock(&trig_data->lock);
+ 
+-	link = !!(sw_trig->port_link & port_mask);
++	link = 0;
++	{
++		u32 smask = trig_data->speed_mask;
++		int i;
++
++		for (i = 0; i < SWCONFIG_LED_NUM_PORTS; i++) {
++			u32 port_bit = BIT(i);
++			u32 speed_bit;
++
++			if ((port_mask & port_bit) == 0)
++				continue;
++			if ((sw_trig->port_link & port_bit) == 0)
++				continue;
++			if (smask) {
++				switch (sw_trig->port_speed[i]) {
++				case SWITCH_PORT_SPEED_10:
++					speed_bit = SWCONFIG_LED_SPEED_10;
++					break;
++				case SWITCH_PORT_SPEED_100:
++					speed_bit = SWCONFIG_LED_SPEED_100;
++					break;
++				case SWITCH_PORT_SPEED_1000:
++					speed_bit = SWCONFIG_LED_SPEED_1000;
++					break;
++				case SWITCH_PORT_SPEED_2500:
++					speed_bit = SWCONFIG_LED_SPEED_2500;
++					break;
++				default:
++					speed_bit = 0;
++				}
++				if ((smask & speed_bit) == 0)
++					continue;
++			}
++			link = 1;
++			break;
++		}
++	}
++	link = !!link;
+ 	if (!link) {
+ 		if (link != trig_data->prev_link)
+ 			swconfig_trig_set_brightness(trig_data, LED_OFF);
+@@ -220,7 +369,11 @@
+ 				traffic += sw_trig->port_traffic[i];
+ 		}
+ 
+-		if (trig_data->prev_brightness != LED_FULL)
++		if (!trig_data->blink) {
++			/* 常亮模式：只看链路，不管流量 */
++			if (trig_data->prev_brightness != LED_FULL)
++				swconfig_trig_set_brightness(trig_data, LED_FULL);
++		} else if (trig_data->prev_brightness != LED_FULL)
+ 			swconfig_trig_set_brightness(trig_data, LED_FULL);
+ 		else if (traffic != trig_data->prev_traffic)
+ 			swconfig_trig_set_brightness(trig_data, LED_OFF);
+@@ -277,8 +430,12 @@
+ 			memset(&port_link, '\0', sizeof(port_link));
+ 			swdev->ops->get_port_link(swdev, i, &port_link);
+ 
+-			if (port_link.link)
++			if (port_link.link) {
+ 				link |= port_bit;
++				sw_trig->port_speed[i] = port_link.speed;
++			} else {
++				sw_trig->port_speed[i] = 0;
++			}
+ 		}
+ 
+ 		if (swdev->ops->get_port_stats) {

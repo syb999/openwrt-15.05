@@ -31,6 +31,13 @@ case $board in
 	3g300m)
 		set_usb_led "tenda:blue:3g"
 		;;
+	adtran-831-t5)
+		ucidef_set_led_switch "wan_status" "wan" "adtran-831-t5:green:status" "switch0" "0x01" "0x7" "0"
+		ucidef_set_led_switch "lan_green" "lan" "adtran-831-t5:green:lan" "switch0" "0x10" "0x4" "1"
+		ucidef_set_led_switch "lan_yellow" "lan-link" "adtran-831-t5:yellow:lan" "switch0" "0x10" "0x7" "0"
+		ucidef_set_led_switch "wan_green" "wan" "adtran-831-t5:green:wan" "switch0" "0x01" "0x4" "1"
+		ucidef_set_led_switch "wan_yellow" "wan-link" "adtran-831-t5:yellow:wan" "switch0" "0x01" "0x7" "0"
+		;;
 	ai-br100)
 		ucidef_set_led_netdev "wan" "wan" "aigale:blue:wan" "eth0.2"
 		set_wifi_led "aigale:blue:wlan"

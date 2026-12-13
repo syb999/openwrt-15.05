@@ -344,3 +344,17 @@ define Device/zte-e8820s
   DEVICE_PACKAGES := kmod-usb-core kmod-usb3 kmod-usb-hid kmod-ledtrig-netdev kmod-mt7603 kmod-mt76x2 wpad-mini
 endef
 TARGET_DEVICES += zte-e8820s
+
+define Device/adtran-831-t5
+  DTS := ADTRAN-831-T5
+  BLOCKSIZE := 128KiB
+  PAGESIZE := 2048
+  KERNEL_SIZE := 4096k
+  IMAGE_SIZE := 124352k
+  FILESYSTEMS := squashfs
+  IMAGES := factory.bin
+  IMAGE/factory.bin := append-kernel | pad-to $$(KERNEL_SIZE) | append-ubi | check-size $$$$(IMAGE_SIZE)
+  DEVICE_TITLE := Adtran 831-t5
+  DEVICE_PACKAGES := kmod-mt7615e kmod-usb3 kmod-mtd-rw wpad-mini
+endef
+TARGET_DEVICES += adtran-831-t5

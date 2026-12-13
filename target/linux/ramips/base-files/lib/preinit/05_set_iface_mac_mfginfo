@@ -1,0 +1,31 @@
+#
+# ADTRAN 831-t5 的 MAC 存在 mfginfo 分区里的**文本**中：
+#     # Manufacturing Info
+#     MFG_MAC=E8:2C:6D:C6:0C:30
+#     MFG_SERIAL=...
+# 原厂 device-tree 指向的 factory+0xe000 是空的（实测全 0xFF），
+# 3.18 的 of_get_mac_address_mtd() 读出来无效，内核只能随机生成 MAC，
+# 所以这里在 preinit 阶段把真实 MAC 写回 eth0。
+#
+# 判据不放 board_name：只认「mfginfo 分区里能找到 MFG_MAC」的板子。
+#
+
+set_iface_mac_mfginfo() {
+	local mtd mac
+
+	mtd=$(grep '"mfginfo"' /proc/mtd 2>/dev/null | cut -d: -f1)
+	[ -n "$mtd" ] || return 0
+	[ -e "/dev/$mtd" ] || return 0
+
+	mac=$(strings -n 9 "/dev/$mtd" 2>/dev/null | sed -n 's/^MFG_MAC=//p' | head -1)
+	[ -n "$mac" ] || return 0
+	mac=$(echo "$mac" | tr 'A-F' 'a-f')
+	echo "$mac" | grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' || return 0
+	[ "$mac" = "00:00:00:00:00:00" ] && return 0
+	echo "$mac" | grep -qE '^(ff:){5}ff$' && return 0
+
+	ifconfig eth0 hw ether "$mac" 2>/dev/null && \
+		echo "adtran-831-t5: eth0 MAC 取自 mfginfo: $mac" > /dev/kmsg
+}
+
+boot_hook_add preinit_main set_iface_mac_mfginfo

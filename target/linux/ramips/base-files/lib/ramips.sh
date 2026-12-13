@@ -592,6 +592,9 @@ ramips_board_detect() {
 	*"ZTE E8820S")
 		name="zte-e8820s"
 		;;
+	*"Adtran 831-t5"*)
+		name="adtran-831-t5"
+		;;
 	*)
 		name="generic"
 		;;

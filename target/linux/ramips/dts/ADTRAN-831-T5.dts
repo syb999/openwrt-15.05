@@ -1,0 +1,172 @@
+/dts-v1/;
+
+/include/ "mt7621.dtsi"
+
+/ {
+	compatible = "adtran,831-t5", "mediatek,mt7621-soc";
+	model = "Adtran 831-t5";
+
+	memory@0 {
+		device_type = "memory";
+		reg = <0x0 0x10000000>;
+	};
+
+	palmbus@1E000000 {
+		spi@b00 {
+			status = "disabled";
+		};
+	};
+
+	chosen {
+		bootargs = "console=ttyS0,115200 root=/dev/ubiblock0_0 rootfstype=squashfs";
+	};
+
+	nand@1e003000 {
+		status = "okay";
+
+		/* drop the dtsi default rootfs@140000: it would overlap the real
+		 * factory/res1/mfginfo/nflash layout of this board */
+		/delete-node/ partition@140000;
+
+		partition@0 {
+			label = "u-boot";
+			reg = <0x000000 0x080000>;
+			read-only;
+		};
+
+		partition@80000 {
+			label = "u-boot-env";
+			reg = <0x080000 0x080000>;
+		};
+
+		factory: partition@100000 {
+			label = "factory";
+			reg = <0x100000 0x100000>;
+			read-only;
+		};
+
+		partition@200000 {
+			label = "res1";
+			reg = <0x200000 0x040000>;
+			read-only;
+		};
+
+		partition@240000 {
+			label = "mfginfo";
+			reg = <0x240000 0x040000>;
+			read-only;
+		};
+
+		partition@280000 {
+			label = "kernel";
+			reg = <0x280000 0x400000>;
+		};
+
+		partition@680000 {
+			label = "ubi";
+			reg = <0x680000 0x7980000>;
+		};
+	};
+
+	pcie@1e140000 {
+		status = "okay";
+
+		pcie0 {
+			mt76@0,0 {
+				reg = <0x0000 0 0 0 0>;
+				device_type = "pci";
+				mediatek,mtd-eeprom = <&factory 0x0000>;
+				mediatek,2ghz = <0>;
+			};
+		};
+
+		pcie1 {
+			mt76@1,0 {
+				reg = <0x0000 0 0 0 0>;
+				device_type = "pci";
+				mediatek,mtd-eeprom = <&factory 0x8000>;
+				mediatek,5ghz = <0>;
+			};
+		};
+	};
+
+	ethernet@1e100000 {
+		mtd-mac-address = <&factory 0xe000>;
+	};
+
+	gpio-keys-polled {
+		compatible = "gpio-keys-polled";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		poll-interval = <20>;
+
+		reset {
+			label = "reset";
+			gpios = <&gpio0 6 1>;
+			linux,code = <0x198>;
+		};
+
+		wps {
+			label = "wps";
+			gpios = <&gpio0 15 1>;
+			linux,code = <0x211>;
+		};
+	};
+
+	gpio-leds {
+		compatible = "gpio-leds";
+
+		system_white {
+			label = "adtran-831-t5:white:status";
+			gpios = <&gpio0 3 1>;
+			default-state = "off";
+		};
+
+		system_green {
+			label = "adtran-831-t5:green:status";
+			gpios = <&gpio0 4 1>;
+			default-state = "off";
+		};
+
+		system_blue {
+			label = "adtran-831-t5:blue:status";
+			gpios = <&gpio0 8 1>;
+			default-state = "off";
+		};
+
+		system_red {
+			label = "adtran-831-t5:red:status";
+			gpios = <&gpio0 16 1>;
+			default-state = "off";
+		};
+
+		lan_green {
+			label = "adtran-831-t5:green:lan";
+			gpios = <&gpio0 7 1>;
+		};
+
+		lan_yellow {
+			label = "adtran-831-t5:yellow:lan";
+			gpios = <&gpio0 14 1>;
+		};
+
+		wan_green {
+			label = "adtran-831-t5:green:wan";
+			gpios = <&gpio0 13 1>;
+		};
+
+		wan_yellow {
+			label = "adtran-831-t5:yellow:wan";
+			gpios = <&gpio0 0 1>;
+		};
+	};
+
+	pinctrl {
+		state_default: pinctrl0 {
+			gpio {
+				ralink,group = "uart3", "jtag";
+				ralink,function = "gpio";
+			};
+		};
+	};
+};
