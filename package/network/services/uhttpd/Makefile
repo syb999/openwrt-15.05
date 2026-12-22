@@ -8,13 +8,18 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=uhttpd
-PKG_RELEASE:=2
+PKG_RELEASE:=1
 
+# 2026.11.05~93b05e0b: fixes GHSA-788h-w5m4-j5xv (unauthenticated /ubus
+# list RCE), GHSA-p2hf-3hpj-hfpc (abandoned body script-slot DoS) and
+# GHSA-8m22-f4hp-hpp4 (ubus list heap over-read), plus the 2021-2026
+# uhttpd HTTP parsing/auth hardening and the new max_requests_per_source
+# (-W) option.
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL=https://git.openwrt.org/project/uhttpd.git
-PKG_SOURCE_DATE:=2021-03-21
-PKG_SOURCE_VERSION:=15346de8d3ba422002496526ee24c62a3601ab8c
-PKG_MD5SUM:=721bf1ea14c8b5a00ceb8f586e19026b
+PKG_SOURCE_DATE:=2026-11-05
+PKG_SOURCE_VERSION:=93b05e0b65d91c23c5aa8fdde378df1f174ec71d
+PKG_MD5SUM:=8ecc88a45cd477acec55aec7d8dac145
 PKG_MAINTAINER:=Felix Fietkau <nbd@nbd.name>
 PKG_LICENSE:=ISC
 
@@ -85,7 +90,7 @@ endif
 
 TARGET_LDFLAGS += -lcrypt
 
-CMAKE_OPTIONS = -DTLS_SUPPORT=on
+CMAKE_OPTIONS = -DTLS_SUPPORT=on -DUCODE_SUPPORT=off
 
 define Package/uhttpd/install
 	$(INSTALL_DIR) $(1)/etc/init.d
