@@ -1,16 +1,15 @@
 #!/bin/sh
+# 生成 /etc/autosignvacationlist (法定节假日放假日期，空格分隔 YYYYMMDD)
+# 数据来源免费: https://github.com/NateScarlet/holiday-cn ，不需要 apikey
 
-autosigngettianapikeyprefix="key="
-autosigngettianapikey=$(uci get autosign.@autosign[0].tianapikey)
-autosigngettiandateprefix="&type=1&date="
-autosigngettiandate=$(uci get autosign.@autosign[0].tianapidate)
+year="$(uci get autosign.@autosign[0].tianapidate 2>/dev/null)"
+[ -n "$year" ] || year="$(date +%Y)"
 
-tmpgettianapidaytmp="${autosigngettianapikeyprefix}${autosigngettianapikey}${autosigngettiandateprefix}${autosigngettiandate}"
+if ! sh /usr/autosign/autosignfetch.sh "$year"; then
+	logger -t autosign "get holiday data failed (year ${year}), keep old list"
+	exit 1
+fi
 
-curl -k -s --retry 3 --retry-delay 2 --connect-timeout 10 -m 20 -d "$tmpgettianapidaytmp" https://apis.tianapi.com/jiejiari/index > /tmp/autosign.daytmp
-
-sed -i 's/\"vacation\":/\n/g' /tmp/autosign.daytmp
-cat /tmp/autosign.daytmp | cut -d '"' -f 2 | grep [0-9] | sed 's/|/ /g' | sed -e 's/^/ &/g' | sed -e ":a;N;s/\\n//g;ta" | sed -e 's/^[ \t]*//g' | sed -e 's/-//g' > /tmp/autosign.vacationlist
-readlist=$(cat /tmp/autosign.vacationlist)
-echo "$readlist" > /etc/autosignvacationlist
-rm /tmp/autosign.*
+tr '\n' ' ' < /tmp/autosign.offdates | sed 's/[ ]*$//' > /etc/autosignvacationlist.new
+mv /etc/autosignvacationlist.new /etc/autosignvacationlist
+logger -t autosign "vacation list updated(${year}): $(cat /etc/autosignvacationlist)"

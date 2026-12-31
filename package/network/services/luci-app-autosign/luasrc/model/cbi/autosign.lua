@@ -6,14 +6,9 @@ s.addremove = false
 
 s:tab("autosign", translate("Basic"))
 
-tianapikey=s:taboption("autosign", Value, "tianapikey", translate("API KEY"))
-tianapikey.datatype = "string"
-tianapikey.placeholder = "please enter your api key"
-tianapikey.description = translate("tianapi vacation days key(from https://www.tianapi.com/apiview/139)")
-
 tianapidate=s:taboption("autosign", Value, "tianapidate", translate("date"))
 tianapidate.datatype = "string"
-tianapidate.default="2025"
+tianapidate.default="2027"
 tianapidate.description = translate("What year's vacation days")
 
 workhour=s:taboption("autosign", Value, "workhour", translate("hour"))
@@ -65,6 +60,11 @@ end
 o.write = function(self, section, value)
 	VDNXFS.writefile(vddetails, value:gsub("\r\n", "\n"))
 end
+o.rmempty = true
+o.remove = function(self, section)
+	VDNXFS.writefile(vddetails, "")
+	return true
+end
 
 getworklist = s:taboption("vacationlist", Button, "getworklist", translate("Get weekend work list"))
 getworklist.inputstyle = "apply"
@@ -82,6 +82,11 @@ o.cfgvalue = function(self, section)
 end
 o.write = function(self, section, value)
 	VDWKDNXFS.writefile(vdwkddetails, value:gsub("\r\n", "\n"))
+end
+o.rmempty = true
+o.remove = function(self, section)
+	VDWKDNXFS.writefile(vdwkddetails, "")
+	return true
 end
 
 
@@ -103,6 +108,11 @@ end
 o.write = function(self, section, value)
 	RSNXFS.writefile(autosignrun, value:gsub("\r\n", "\n"))
 end
+o.rmempty = true
+o.remove = function(self, section)
+	RSNXFS.writefile(autosignrun, "")
+	return true
+end
 
 local autosignwkdrun = "/usr/autosign/autosignwkdrun.sh"
 local RSWKDNXFS = require "nixio.fs"
@@ -114,6 +124,11 @@ o.cfgvalue = function(self, section)
 end
 o.write = function(self, section, value)
 	RSWKDNXFS.writefile(autosignwkdrun, value:gsub("\r\n", "\n"))
+end
+o.rmempty = true
+o.remove = function(self, section)
+	RSWKDNXFS.writefile(autosignwkdrun, "")
+	return true
 end
 
 

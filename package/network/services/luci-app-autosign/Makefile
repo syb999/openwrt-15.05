@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-autosign
-PKG_VERSION:=20251001
+PKG_VERSION:=20261231
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -12,6 +12,10 @@ define Package/luci-app-autosign
 	TITLE:=LuCI Support for auto sign in
 	PKGARCH:=all
 	DEPENDS:=+curl
+endef
+
+define Package/luci-app-autosign/conffiles
+/etc/config/autosign
 endef
 
 define Build/Compile
